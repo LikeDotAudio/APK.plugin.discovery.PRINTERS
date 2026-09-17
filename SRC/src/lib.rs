@@ -41,7 +41,7 @@
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
-use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_publish::Sighting;
 use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::sanitize_segment;
@@ -208,12 +208,29 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // The same printers as one document each, on the topic the NMOS bridge
     // reads. The eighteen retained attributes above stay: they are what the
     // Discovered table draws, and they live under `System/Protocols/…`, which
-    // `element.rs` classifies as an agent root and will not register.
-    let mut discovered = Register::new();
+    // `element.rs` classifies as an agent root and will not register. The
+    // document is presence (PLAN-3318.01), through `apk_plugin_runner::presence`.
+    //
+    // DEPARTURES. mdns-sd resolves a printer again only when a record changes,
+    // so presence here is departures-only (`config.ini`): a printer goes offline
+    // when the LAST of its transports is removed. A removal carries only the
+    // instance's full name, so `announced` maps each one back to its UUID.
+    let mut announced: HashMap<String, String> = HashMap::new();
 
     while let Ok((transport, event)) = rx.recv() {
-        let ServiceEvent::ServiceResolved(info) = event else {
-            continue;
+        let info = match event {
+            ServiceEvent::ServiceResolved(info) => info,
+            ServiceEvent::ServiceRemoved(_, fullname) => {
+                if let Some(uuid) = announced.remove(&fullname) {
+                    if !announced.values().any(|u| *u == uuid) {
+                        println!("   👋 [PRINTERS] {uuid} stopped advertising");
+                        // Serial is the UUID, so the D2 id follows from it alone.
+                        apk_plugin_runner::presence::gone(&Sighting::new("printer", "").serial(&uuid).device_id());
+                    }
+                }
+                continue;
+            }
+            _ => continue,
         };
 
         let mut txt: HashMap<String, String> = HashMap::new();
@@ -228,6 +245,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         };
 
         let fullname = info.get_fullname().to_string();
+        announced.insert(fullname.clone(), uuid.clone());
         let name = fullname
             .split_once("._")
             .map(|(s, _)| s.to_string())
@@ -270,7 +288,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             if ty.is_empty() { p.name.clone() } else { ty }
         };
 
-        // The same printer as a DeviceRecord.
+        // The same printer as presence.
         //
         // IDENTITY IS THE BONJOUR UUID, which is also what this agent already
         // joins its seven service types on — one printer, one row, however
@@ -294,18 +312,11 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             }
             sighting
         };
-        match discovered.observe(&sighting, now_secs() as i64 * 1_000) {
-            Ok(Some(publication)) => {
-                let _ = mqtt_client.publish(
-                    publication.topic,
-                    rumqttc::QoS::AtLeastOnce,
-                    true,
-                    publication.payload.into_bytes(),
-                );
-            }
-            Ok(None) => {}
-            Err(e) => eprintln!("   ⚠️  [PRINTERS] {friendly} not published as a DeviceRecord: {e}"),
-        }
+        let detail = format!(
+            "APK.audio/System/Protocols/printers/Device/{}",
+            sanitize_segment(&friendly)
+        );
+        apk_plugin_runner::presence::seen(&sighting, Some(&detail));
 
         let values = [
             friendly.clone(),
