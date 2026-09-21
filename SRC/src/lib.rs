@@ -62,6 +62,30 @@ const PRINTER_SERVICES: [(&str, &str); 6] = [
 
 /// Column order in the Discovered tab: identity, then what it can do, then how
 /// to reach it, then the bookkeeping.
+/// How often the whole known picture is restated.
+///
+/// Nothing this agent publishes is kept, so this is not a refresh of a stored
+/// value — between mDNS events it is the only reason a printer is on the bus.
+/// It matters more here than almost anywhere: mdns-sd resolves a printer again
+/// only when one of its records CHANGES, so a settled printer may not produce
+/// another event for hours.
+const RESTATE: Duration = Duration::from_secs(30);
+
+/// Every publish this agent makes: at most once, never retained, never stored.
+///
+/// The one combination MQTT offers that the broker neither stores on the topic,
+/// nor queues for an absent subscriber, nor writes to its persistence file.
+fn say(mqtt_client: &rumqttc::Client, topic: impl Into<String>, payload: impl Into<Vec<u8>>) {
+    let _ = mqtt_client.publish(topic.into(), rumqttc::QoS::AtMostOnce, false, payload.into());
+}
+
+/// Say every known field again, from values already in hand.
+fn restate(mqtt_client: &rumqttc::Client, published: &HashMap<String, String>) {
+    for (topic, value) in published {
+        say(mqtt_client, topic.clone(), value.clone().into_bytes());
+    }
+}
+
 const DEVICE_KEYS: [&str; 18] = [
     "printer",
     "manufacturer",
@@ -217,7 +241,25 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // instance's full name, so `announced` maps each one back to its UUID.
     let mut announced: HashMap<String, String> = HashMap::new();
 
-    while let Ok((transport, event)) = rx.recv() {
+    // The restate clock. Unkept, publishing nothing between mDNS events means
+    // being invisible rather than being unchanged — and this agent's events are
+    // rarer than most, because mdns-sd only re-resolves on a record change.
+    let mut last_restate = std::time::Instant::now();
+
+    loop {
+        let received = match rx.recv_timeout(RESTATE) {
+            Ok(v) => Some(v),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+
+        if last_restate.elapsed() >= RESTATE {
+            last_restate = std::time::Instant::now();
+            restate(&mqtt_client, &published);
+        }
+
+        let Some((transport, event)) = received else { continue };
+
         let info = match event {
             ServiceEvent::ServiceResolved(info) => info,
             ServiceEvent::ServiceRemoved(_, fullname) => {
@@ -372,18 +414,15 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             println!("{line}");
             last_logged.insert(uuid.clone(), line);
         }
+        // EVERY field, EVERY resolution — and again on the restate timer. The
+        // dedupe that used to live here was free only while the broker held the
+        // last copy; unkept, a skipped write is a value no later subscriber can
+        // ever see. The log line above still dedupes, because a repeated line
+        // is noise whichever way the topics go.
         for (key, value) in DEVICE_KEYS.iter().zip(values) {
             let topic = format!("{prefix}/{key}");
-            if published.get(&topic).is_some_and(|prev| *prev == value) {
-                continue;
-            }
             published.insert(topic.clone(), value.clone());
-            let _ = mqtt_client.publish(
-                topic,
-                rumqttc::QoS::AtLeastOnce,
-                true,
-                value.into_bytes(),
-            );
+            say(&mqtt_client, topic, value.into_bytes());
         }
     }
 }
@@ -391,6 +430,39 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The unkept policy, enforced rather than merely documented.
+    ///
+    /// Every publish in this agent goes through `say`, the single place the QoS
+    /// and retain flags are chosen. Most other agents in this tree publish
+    /// retained at QoS 1, so reaching for the client directly is the natural
+    /// thing for a later edit to do — and one such call would put a printer's attributes
+    /// back into the broker's store, where it keeps answering after the thing
+    /// it describes has left the network. Checked at the source rather than
+    /// left to review.
+    ///
+    /// The needles are assembled at runtime: spelled out literally they would
+    /// appear in this test and match themselves.
+    #[test]
+    fn nothing_this_agent_publishes_is_kept() {
+        let source = include_str!("lib.rs");
+        let call = format!(".{}(", "publish");
+        assert_eq!(
+            source.matches(&call).count(),
+            1,
+            "every publish must go through say(); found a direct client call"
+        );
+
+        let unkept = format!("QoS::At{}Once, false", "Most");
+        assert!(source.contains(&unkept), "say() must publish QoS 0, not retained");
+
+        for kept in [format!("At{}Once", "Least"), format!("Exactly{}", "Once")] {
+            assert!(
+                !source.contains(&kept),
+                "{kept} would queue this agent's messages for absent subscribers"
+            );
+        }
+    }
 
     #[test]
     fn flags_distinguish_false_from_absent() {
