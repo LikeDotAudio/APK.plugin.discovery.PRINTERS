@@ -29,7 +29,7 @@ through `LIB.MAC_LOOKUP`. **Discovery only**: no job is submitted and no printer
 state is changed.
 
 ```
-APK.audio/System/Protocols/printers/Device/{friendly-name}/{key}   ← QoS 0, retain clear
+APK.audio/System/Protocols/printers/Device/{uuid}/{key}          ← QoS 0, retain clear
   key ∈ printer manufacturer model color duplex scan fax paper_max transports
         languages addresses mac vendor admin_url uuid status last_online online_since
 ```
@@ -69,8 +69,9 @@ call in the crate, and it is `say`.
 **A departed printer leaves the restate set.** When the last of its transports
 is removed (`ServiceRemoved`), the agent calls `presence::gone` and `forget()`s
 every topic under the printer's prefix from the `published` map that
-`restate()` walks (`src/lib.rs`), so its rows stop being said. A printer whose
-friendly name changes has its old prefix forgotten the same way.
+`restate()` walks (`src/lib.rs`), so its rows stop being said. The prefix is
+the printer's Bonjour UUID (`device_prefix`), so two printers of the same model
+(same `ty`) get a row each, and a rename keeps the same prefix.
 
 ## Configuration
 

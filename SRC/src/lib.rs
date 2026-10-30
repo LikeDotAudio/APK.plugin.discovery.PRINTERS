@@ -90,6 +90,15 @@ fn forget(published: &mut HashMap<String, String>, prefix: &str) {
     published.retain(|topic, _| !topic.starts_with(&under));
 }
 
+/// The topic prefix one printer's fields live under, keyed by its Bonjour UUID.
+///
+/// It used to be the sanitized friendly name (TXT `ty`): two printers of the
+/// same model announcing the same `ty` then wrote one topic, and forgetting one
+/// stopped restating the other. Identity is the serial, never a display name.
+fn device_prefix(uuid: &str) -> String {
+    format!("APK.audio/System/Protocols/printers/Device/{}", sanitize_segment(uuid))
+}
+
 /// Say every known field again, from values already in hand.
 fn restate(mqtt_client: &rumqttc::Client, published: &HashMap<String, String>) {
     for (topic, value) in published {
@@ -251,9 +260,6 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // when the LAST of its transports is removed. A removal carries only the
     // instance's full name, so `announced` maps each one back to its UUID.
     let mut announced: HashMap<String, String> = HashMap::new();
-    // UUID → the topic prefix its fields are under, so a departure can take
-    // them out of `published` (the prefix is the friendly name, not the UUID).
-    let mut prefixes: HashMap<String, String> = HashMap::new();
 
     // The restate clock. Unkept, publishing nothing between mDNS events means
     // being invisible rather than being unchanged — and this agent's events are
@@ -284,9 +290,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                         apk_plugin_runner::presence::gone(&Sighting::new("printer", "").serial(&uuid).device_id());
                         // Gone means unsaid: out of the restate map, and out of
                         // the merge, so a return starts from a fresh record.
-                        if let Some(prefix) = prefixes.remove(&uuid) {
-                            forget(&mut published, &prefix);
-                        }
+                        forget(&mut published, &device_prefix(&uuid));
                         printers.remove(&uuid);
                         last_logged.remove(&uuid);
                     }
@@ -375,11 +379,8 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             }
             sighting
         };
-        let detail = format!(
-            "APK.audio/System/Protocols/printers/Device/{}",
-            sanitize_segment(&friendly)
-        );
-        apk_plugin_runner::presence::seen(&sighting, Some(&detail));
+        let prefix = device_prefix(&uuid);
+        apk_plugin_runner::presence::seen(&sighting, Some(&prefix));
 
         let values = [
             friendly.clone(),
@@ -413,17 +414,6 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             arrived.since(&uuid, now_secs()).to_string(),
         ];
 
-        let prefix = format!(
-            "APK.audio/System/Protocols/printers/Device/{}",
-            sanitize_segment(&friendly)
-        );
-        // A renamed printer (its `ty` changed) moves prefix: the old name's
-        // fields would otherwise be restated for ever beside the new ones.
-        if let Some(old) = prefixes.insert(uuid.clone(), prefix.clone()) {
-            if old != prefix {
-                forget(&mut published, &old);
-            }
-        }
         // Say it once per state, not once per announcement.
         //
         // A printer advertises a service type per protocol — ipp, ipps, lpd,
@@ -506,6 +496,21 @@ mod tests {
         let mut left: Vec<_> = published.keys().cloned().collect();
         left.sort();
         assert_eq!(left, vec![format!("{base}/HP_2/model"), format!("{base}/HP_2/status")]);
+    }
+
+    /// Two printers of the same model announce the same `ty`; they must not
+    /// share a topic, and forgetting one must leave the other being restated.
+    #[test]
+    fn same_model_printers_get_their_own_prefix() {
+        let a = device_prefix("6d4ff0ce-6b11-11d8-8020-30055c773bcf");
+        let b = device_prefix("6d4ff0ce-6b11-11d8-8020-30055c773bd0");
+        assert_ne!(a, b);
+        let mut published = HashMap::new();
+        for p in [&a, &b] {
+            published.insert(format!("{p}/printer"), "Brother HL-L2405W".to_string());
+        }
+        forget(&mut published, &a);
+        assert_eq!(published.keys().cloned().collect::<Vec<_>>(), vec![format!("{b}/printer")]);
     }
 
     #[test]

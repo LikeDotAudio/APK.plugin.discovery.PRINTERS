@@ -9,7 +9,7 @@ rules live in the root: [Refusal over fabrication](../../../../../../Documentati
 | Principle | Kept by |
 |---|---|
 | **One printer, one row.** The six Bonjour service types a printer answers on are merged by the TXT `UUID` into one record; the services become a `transports` column. | `PRINTER_SERVICES`, [`SRC/src/lib.rs:54`](../../SRC/src/lib.rs); the `printers` map keyed by UUID in `run_browse_agent` (`:187`). |
-| **Identity survives a DHCP change.** Presence is keyed on the UUID (as the sighting's serial), never the address. | `.serial(&uuid)` in the sighting, `run_browse_agent`. |
+| **Identity survives a DHCP change.** Presence and the device topic are keyed on the UUID (as the sighting's serial and `…/printers/Device/{uuid}`), never the address or the friendly name. | `.serial(&uuid)` in the sighting, `device_prefix`, `run_browse_agent`; test `same_model_printers_get_their_own_prefix`. |
 | **Absent is not false.** A capability flag the printer did not advertise is `?`, never `No`. | `flag`, `SRC/src/lib.rs:140`; test `flags_distinguish_false_from_absent`. |
 | **A generic service does not identify a printer.** A host seen only over `_http._tcp` (no `UUID` in TXT) is skipped. | the `let Some(uuid) = …` guard in `run_browse_agent`. |
 | **Merge fills gaps, never blanks.** A thinner TXT record (`_pdl-datastream`) cannot strip what `_ipp` already reported. | the TXT merge (`entry(k).or_insert(v)`) in `run_browse_agent`. |
@@ -19,9 +19,6 @@ rules live in the root: [Refusal over fabrication](../../../../../../Documentati
 
 ## Where the code bends a rule
 
-* **Topic key is the friendly name, not the identity.** The device topic is
-  `…/printers/Device/{sanitized ty}`: two printers announcing the same `ty` share one topic, and
-  forgetting one forgets that topic for both. Presence is keyed correctly (UUID).
 * **Stall watchdog.** `run_browse_agent` does not call `apk_plugin_runner::tick()`; a wedged loop is
   not detected (only a return is an exit).
 * **Unreachable is dead** holds only through mDNS: presence is departures-only
