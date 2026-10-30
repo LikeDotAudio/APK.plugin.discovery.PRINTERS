@@ -4,7 +4,7 @@ Is `PLUGIN.PRINTERS` deployed? Written by `.apk.scripts/smoke.py` from the modul
 
 ← [Wiki home](../README.md)
 
-**✅ PASS** — 2/2 checks, since 2026-10-30 12:50 EDT
+**✅ PASS** — 2/2 checks, since 2026-10-30 12:51 EDT
 
 | Check | Target | Result | Detail |
 |---|---|---|---|
@@ -13,4 +13,4 @@ Is `PLUGIN.PRINTERS` deployed? Written by `.apk.scripts/smoke.py` from the modul
 
 Re-run: `python3 .apk.scripts/smoke.py PODS/POD.THICK/PLUGINS/PLUGIN.PRINTERS`
 
-<!-- smoke:sig e2e44cbee0d4 since 2026-10-30 12:50 EDT -->
+<!-- smoke:sig 8368ef6dcd9f since 2026-10-30 12:51 EDT -->
