@@ -4,13 +4,33 @@ Printer discovery, one container.
 
 | | |
 |---|---|
-| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:discovery` |
-| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.discovery.PRINTERS.git) — bin `apk-printers`; built by the shared plugin image |
+| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `PODS/POD.THICK/DISCOVERY.Engine/Docker/Dockerfile`, extending `plugin-host` in `DISCOVERY.Engine/Docker/plugin-base.yml` |
+| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.discovery.PRINTERS.git) — crate `apkaudio-printers`, a member of the `DISCOVERY.Engine/SRC` workspace; bin `apk-printers` (`apk_plugin_runner::main!(token = "printers", run = [run_browse_agent])`) |
+| **Container** | `Plugin-PRINTERS`, command `apk-printers` |
 | **Profile** | `discovery` |
-| **Talks to** | the broker only |
+| **Network** | host — mDNS does not cross a bridge |
+| **Talks to** | the broker only; it listens to mDNS and asks no printer anything |
+| **Bus token** | `printers` |
 
 Was a thread in `workers/discovery.rs`. Moved into its own container by PLAN-3316.01.
 
+## What it does
+
+`run_browse_agent` (`src/lib.rs`) browses the six service types a
+Bonjour-Printing printer advertises — `_ipp`, `_ipps`, `_ipp-tls`, `_printer`
+(LPD), `_pdl-datastream` (raw 9100) and `_http` — and merges them into **one
+row per printer, keyed by the TXT `UUID`**, with the services as a
+`transports` column. A host seen only over `_http` is never published. The TXT
+schema is decoded into columns; capability flags become `Yes` / `No`, or `?`
+when the printer did not say. `mac` and `vendor` come from a SLAAC IPv6 address
+through `LIB.MAC_LOOKUP`. **Discovery only**: no job is submitted and no printer
+state is changed.
+
+```
+APK.audio/System/Protocols/printers/Device/{friendly-name}/{key}   ← QoS 0, retain clear
+  key ∈ printer manufacturer model color duplex scan fax paper_max transports
+        languages addresses mac vendor admin_url uuid status last_online online_since
+```
 
 ## Nothing this agent publishes is kept
 
@@ -34,15 +54,59 @@ while the broker is holding the last copy of it.
 | | |
 |---|---|
 | A fresh subscriber | has the full picture within 30s |
-| A device that leaves | stops being restated; nothing to clear |
+| A device that leaves | its presence goes inactive — but its rows are **still restated** until the agent restarts (see below) |
 | While the agent is down | the tree is **empty** |
 
-Presence (`Discovery/printers/{id}`) and the `config.ini` publication stay
+Presence (`APK.audio/Discovery/printer/{id}` — protocol `printer`, singular) and the `config.ini` publication stay
 retained: both belong to `apk-plugin-runner`, are shared with every plugin, and
 presence is what says a device has *gone* rather than merely gone quiet.
 
 `nothing_this_agent_publishes_is_kept` enforces this at the source — one publish
 call in the crate, and it is `say`.
+
+**A departed printer is not dropped from the restate set.** On `ServiceRemoved`
+the agent calls `presence::gone` but never removes the printer's topics from
+the `published` map that `restate()` walks (`src/lib.rs`), so its rows go on
+being said every 30 s until the process restarts. Read liveness from presence.
+
+## Configuration
+
+`SRC/config.ini`, `[printers]`: `enabled`, and the presence pair the runner
+reads — `presence_protocols = printer`, `presence_inactive_after_s = 0`
+(departures only: mdns-sd re-resolves a settled printer only when a record
+changes). `service_type` and `domain` are not read by code. The broker is
+`MQTT_HOST` / `MQTT_PORT` from the runner, which also publishes the retained
+config at `APK.audio/System/Protocols/printers/config`, the `incoming/*` module
+topics and the self test (`src/self_test.rs`). `SRC/gui/manifest.json` declares
+the `printers` console family (tree `7_Device_Consoles`) and
+`SRC/gui/printers/printers.json` is its panel.
+
+## Build, run, test
+
+```sh
+# from PODS/POD.THICK/DISCOVERY.Engine/SRC
+cargo test -p apkaudio-printers        # 9 tests (2026-10-30)
+
+COMPOSE_PROFILES=discovery docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.PRINTERS/Docker/docker-compose.yml up -d --build
+```
+
+`apk-printers` takes no arguments — `--help` starts the agent against the broker.
+
+## Philosophy
+
+- **One device, one row.** Six announcements are one printer with six ways in;
+  the UUID is the identity because it survives reboots, DHCP and a second
+  interface, where hostname and friendly name do not (`src/lib.rs` header).
+- **Refusal over fabrication.** An unreported capability is `?`, never `No`
+  (`flag()`); a host seen only over `_http` is not called a printer.
+- **Decode the documented schema** into answerable columns instead of a wall of
+  `k=v` (`src/lib.rs`).
+- **Nothing is kept.** QoS 0, retain clear, restated every 30 s, so the bus
+  shows only what is on the network now (`say`, `RESTATE`,
+  `nothing_this_agent_publishes_is_kept`).
+- **Say it once per state.** Seven resolves of one printer log one line
+  (`src/lib.rs`).
+- **Discovery only** — no job, no state change (`config.ini`, `src/lib.rs`).
 
 ---
 
