@@ -19,8 +19,8 @@ rules live in the root: [Refusal over fabrication](../../../../../../Documentati
 
 ## Where the code bends a rule
 
-* **Stall watchdog.** `run_browse_agent` does not call `apk_plugin_runner::tick()`; a wedged loop is
-  not detected (only a return is an exit).
+* **Stall watchdog.** `run_browse_agent` calls `apk_plugin_runner::tick()` every turn (at least every
+  `RESTATE`, 30 s), so a wedged loop is an exit after `APK_PLUGIN_STALL_SECS`.
 * **Unreachable is dead** holds only through mDNS: presence is departures-only
   (`presence_inactive_after_s = 0` in [`SRC/config.ini`](../../SRC/config.ini)), so a printer that drops
   off without a goodbye stays present until its records expire in mdns-sd.
