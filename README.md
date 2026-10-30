@@ -83,7 +83,7 @@ changes). `service_type` and `domain` are not read by code. The broker is
 config at `APK.audio/System/Protocols/printers/config`, the `incoming/*` module
 topics and the self test (`src/self_test.rs`). `SRC/gui/manifest.json` declares
 the `printers` console family (tree `7_Device_Consoles`) and
-`SRC/gui/printers/printers.json` is its panel.
+`SRC/gui/printers/printers.json` is its panel. Each printer presents its own panel (PLAN-3413.01): `apk-printers.rs` names `panels = [printers]`, so apk-plugin-runner binds the template to every printer under `…/printers/Device/<uuid>` (`device_depth: 1`) and keeps it retained at `APK.audio/System/Gui/Panels/printers-<uuid>`, emptied when `last_online` says offline or after `panels_expire_after_s` (120 s) of silence. The "Online since" field reads `online_since`.
 
 ## Build, run, test
 
