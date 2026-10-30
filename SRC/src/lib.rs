@@ -79,6 +79,17 @@ fn say(mqtt_client: &rumqttc::Client, topic: impl Into<String>, payload: impl In
     let _ = mqtt_client.publish(topic.into(), rumqttc::QoS::AtMostOnce, false, payload.into());
 }
 
+/// Forget everything said about one printer, so `restate` stops saying it.
+///
+/// A departed printer's topics must leave the map `restate` walks: left in, the
+/// printer is republished every [`RESTATE`] until the process restarts, long
+/// after presence said it was gone. RAVENNA's `fields.retain` is the model.
+/// The trailing `/` keeps `…/Device/HP` from also dropping `…/Device/HP_2`.
+fn forget(published: &mut HashMap<String, String>, prefix: &str) {
+    let under = format!("{prefix}/");
+    published.retain(|topic, _| !topic.starts_with(&under));
+}
+
 /// Say every known field again, from values already in hand.
 fn restate(mqtt_client: &rumqttc::Client, published: &HashMap<String, String>) {
     for (topic, value) in published {
@@ -240,6 +251,9 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // when the LAST of its transports is removed. A removal carries only the
     // instance's full name, so `announced` maps each one back to its UUID.
     let mut announced: HashMap<String, String> = HashMap::new();
+    // UUID → the topic prefix its fields are under, so a departure can take
+    // them out of `published` (the prefix is the friendly name, not the UUID).
+    let mut prefixes: HashMap<String, String> = HashMap::new();
 
     // The restate clock. Unkept, publishing nothing between mDNS events means
     // being invisible rather than being unchanged — and this agent's events are
@@ -268,6 +282,13 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                         println!("   👋 [PRINTERS] {uuid} stopped advertising");
                         // Serial is the UUID, so the D2 id follows from it alone.
                         apk_plugin_runner::presence::gone(&Sighting::new("printer", "").serial(&uuid).device_id());
+                        // Gone means unsaid: out of the restate map, and out of
+                        // the merge, so a return starts from a fresh record.
+                        if let Some(prefix) = prefixes.remove(&uuid) {
+                            forget(&mut published, &prefix);
+                        }
+                        printers.remove(&uuid);
+                        last_logged.remove(&uuid);
                     }
                 }
                 continue;
@@ -396,6 +417,13 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             "APK.audio/System/Protocols/printers/Device/{}",
             sanitize_segment(&friendly)
         );
+        // A renamed printer (its `ty` changed) moves prefix: the old name's
+        // fields would otherwise be restated for ever beside the new ones.
+        if let Some(old) = prefixes.insert(uuid.clone(), prefix.clone()) {
+            if old != prefix {
+                forget(&mut published, &old);
+            }
+        }
         // Say it once per state, not once per announcement.
         //
         // A printer advertises a service type per protocol — ipp, ipps, lpd,
@@ -462,6 +490,22 @@ mod tests {
                 "{kept} would queue this agent's messages for absent subscribers"
             );
         }
+    }
+
+    /// A departed printer stops being restated; its neighbours do not.
+    #[test]
+    fn forget_drops_only_that_printers_fields() {
+        let mut published = HashMap::new();
+        let base = "APK.audio/System/Protocols/printers/Device";
+        for name in ["HP", "HP_2"] {
+            for key in ["model", "status"] {
+                published.insert(format!("{base}/{name}/{key}"), "x".to_string());
+            }
+        }
+        forget(&mut published, &format!("{base}/HP"));
+        let mut left: Vec<_> = published.keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, vec![format!("{base}/HP_2/model"), format!("{base}/HP_2/status")]);
     }
 
     #[test]

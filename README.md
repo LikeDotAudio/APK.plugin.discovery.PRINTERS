@@ -54,7 +54,7 @@ while the broker is holding the last copy of it.
 | | |
 |---|---|
 | A fresh subscriber | has the full picture within 30s |
-| A device that leaves | its presence goes inactive — but its rows are **still restated** until the agent restarts (see below) |
+| A device that leaves | its presence goes inactive and its rows stop within 30s — they leave the restate set (see below) |
 | While the agent is down | the tree is **empty** |
 
 Presence (`APK.audio/Discovery/printer/{id}` — protocol `printer`, singular) and the `config.ini` publication stay
@@ -64,10 +64,11 @@ presence is what says a device has *gone* rather than merely gone quiet.
 `nothing_this_agent_publishes_is_kept` enforces this at the source — one publish
 call in the crate, and it is `say`.
 
-**A departed printer is not dropped from the restate set.** On `ServiceRemoved`
-the agent calls `presence::gone` but never removes the printer's topics from
-the `published` map that `restate()` walks (`src/lib.rs`), so its rows go on
-being said every 30 s until the process restarts. Read liveness from presence.
+**A departed printer leaves the restate set.** When the last of its transports
+is removed (`ServiceRemoved`), the agent calls `presence::gone` and `forget()`s
+every topic under the printer's prefix from the `published` map that
+`restate()` walks (`src/lib.rs`), so its rows stop being said. A printer whose
+friendly name changes has its old prefix forgotten the same way.
 
 ## Configuration
 
