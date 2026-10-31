@@ -37,7 +37,7 @@ COMPOSE_PROFILES=discovery docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.PRINT
    `usb_MDL`/`ty`, flags, `pdl` summary, MAC and vendor via `LIB.MAC_LOOKUP` from a SLAAC IPv6
    address) and each is published unretained; the values also go into `published`, keyed by topic.
    `apk_plugin_runner::presence::seen` keeps the retained presence document.
-4. **Restate.** Every 30 s (`RESTATE`) the whole `published` map is said again, so a subscriber that
+4. **Restate.** Every `restate_s` (30 s, `config.ini`, read by `Settings::from_ini`) the whole `published` map is said again, so a subscriber that
    arrives later sees every printer.
 5. **Depart.** When the last instance of a UUID is removed, presence is told `gone`, and `forget`
    drops the printer's topics from `published`, so it is not restated again.

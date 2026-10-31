@@ -13,14 +13,14 @@ rules live in the root: [Refusal over fabrication](../../../../../../Documentati
 | **Absent is not false.** A capability flag the printer did not advertise is `?`, never `No`. | `flag`, `SRC/src/lib.rs:140`; test `flags_distinguish_false_from_absent`. |
 | **A generic service does not identify a printer.** A host seen only over `_http._tcp` (no `UUID` in TXT) is skipped. | the `let Some(uuid) = …` guard in `run_browse_agent`. |
 | **Merge fills gaps, never blanks.** A thinner TXT record (`_pdl-datastream`) cannot strip what `_ipp` already reported. | the TXT merge (`entry(k).or_insert(v)`) in `run_browse_agent`. |
-| **Nothing is kept; stopping is the retraction.** Every publish is QoS 0, retain clear, through one helper; the whole picture is restated every 30 s for late subscribers. | `say`, `SRC/src/lib.rs:78`; `RESTATE` (`:72`); test `nothing_this_agent_publishes_is_kept`. |
-| **Gone means unsaid.** When the last transport of a printer is removed it is said gone to presence and its topics leave the restate set. | `forget`, `SRC/src/lib.rs:88`; the `ServiceRemoved` branch; test `forget_drops_only_that_printers_fields`. |
+| **Nothing is kept; stopping is the retraction.** Every publish is QoS 0, retain clear, through one helper; the whole picture is restated every 30 s for late subscribers. | `say`, `SRC/src/lib.rs:109`; `restate_s` in `config.ini`, read by `Settings::from_ini` (`:73`); test `nothing_this_agent_publishes_is_kept`. |
+| **Gone means unsaid.** When the last transport of a printer is removed it is said gone to presence and its topics leave the restate set. | `forget`, `SRC/src/lib.rs:119`; the `ServiceRemoved` branch; test `forget_drops_only_that_printers_fields`. |
 | **Look, never touch.** It listens to mDNS and asks no printer anything; no job is submitted. | crate header, [`SRC/src/lib.rs`](../../SRC/src/lib.rs). |
 
 ## Where the code bends a rule
 
 * **Stall watchdog.** `run_browse_agent` calls `apk_plugin_runner::tick()` every turn (at least every
-  `RESTATE`, 30 s), so a wedged loop is an exit after `APK_PLUGIN_STALL_SECS`.
+  `restate_s`, 30 s), so a wedged loop is an exit after `APK_PLUGIN_STALL_SECS`.
 * **Unreachable is dead** holds only through mDNS: presence is departures-only
   (`presence_inactive_after_s = 0` in [`SRC/config.ini`](../../SRC/config.ini)), so a printer that drops
   off without a goodbye stays present until its records expire in mdns-sd.

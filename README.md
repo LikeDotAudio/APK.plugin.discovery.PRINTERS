@@ -105,8 +105,8 @@ COMPOSE_PROFILES=discovery docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.PRINT
   (`flag()`); a host seen only over `_http` is not called a printer.
 - **Decode the documented schema** into answerable columns instead of a wall of
   `k=v` (`src/lib.rs`).
-- **Nothing is kept.** QoS 0, retain clear, restated every 30 s, so the bus
-  shows only what is on the network now (`say`, `RESTATE`,
+- **Nothing is kept.** QoS 0, retain clear, restated every `restate_s` (30 s, `config.ini`), so the bus
+  shows only what is on the network now (`say`, `Settings::from_ini`,
   `nothing_this_agent_publishes_is_kept`).
 - **Say it once per state.** Seven resolves of one printer log one line
   (`src/lib.rs`).

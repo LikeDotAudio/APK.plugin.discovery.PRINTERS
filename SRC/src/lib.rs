@@ -44,7 +44,7 @@ use std::time::Duration;
 use apkaudio_contracts::device_publish::Sighting;
 use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
-use apkaudio_contracts::topics::sanitize_segment;
+use apkaudio_contracts::topics::{self, sanitize_segment};
 
 /// Every service type a Bonjour-compliant printer may advertise.
 ///
@@ -60,16 +60,47 @@ const PRINTER_SERVICES: [(&str, &str); 6] = [
     ("_http._tcp.local.", "http"),
 ];
 
-/// Column order in the Discovered tab: identity, then what it can do, then how
-/// to reach it, then the bookkeeping.
-/// How often the whole known picture is restated.
+/// What `config.ini`'s `[printers]` section tunes, read once at start.
 ///
-/// Nothing this agent publishes is kept, so this is not a refresh of a stored
-/// value — between mDNS events it is the only reason a printer is on the bus.
-/// It matters more here than almost anywhere: mdns-sd resolves a printer again
+/// `restate` is how often the whole known picture is restated. Nothing this
+/// agent publishes is kept, so this is not a refresh of a stored value —
+/// between mDNS events it is the only reason a printer is on the bus. It
+/// matters more here than almost anywhere: mdns-sd resolves a printer again
 /// only when one of its records CHANGES, so a settled printer may not produce
-/// another event for hours.
-const RESTATE: Duration = Duration::from_secs(30);
+/// another event for hours. An interval is a tunable, so it lives in
+/// `config.ini` (`restate_s`), not in this source (RP-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    pub restate: Duration,
+}
+
+impl Settings {
+    /// `[printers] restate_s`, whole seconds above zero. A missing or wrong
+    /// key is named, never defaulted: a guessed interval is a silent one.
+    pub fn from_ini(text: &str) -> Result<Settings, String> {
+        let config = apk_plugin_runner::ini_to_json(text);
+        let section = config
+            .get(self_test::MODULE)
+            .ok_or_else(|| format!("config.ini has no [{}] section", self_test::MODULE))?;
+        let raw = section
+            .get("restate_s")
+            .and_then(|v| v.as_str())
+            .ok_or("config.ini declares no restate_s")?;
+        let secs: u64 = raw.parse().map_err(|_| format!("restate_s = {raw} is not whole seconds"))?;
+        if secs == 0 {
+            return Err("restate_s = 0 would restate in a busy loop".into());
+        }
+        Ok(Settings { restate: Duration::from_secs(secs) })
+    }
+}
+
+/// The topic root every printer's fields live under, from the contract's
+/// `protocols` builder rather than spelled here (RP-07). Both segments are
+/// plain literals of this crate, so the contract's refusal is unreachable.
+fn device_root() -> String {
+    topics::protocols(self_test::MODULE, &["Device"])
+        .expect("`printers` and `Device` are plain segments the contract cannot refuse")
+}
 
 /// Every publish this agent makes: at most once, never retained, never stored.
 ///
@@ -82,7 +113,7 @@ fn say(mqtt_client: &rumqttc::Client, topic: impl Into<String>, payload: impl In
 /// Forget everything said about one printer, so `restate` stops saying it.
 ///
 /// A departed printer's topics must leave the map `restate` walks: left in, the
-/// printer is republished every [`RESTATE`] until the process restarts, long
+/// printer is republished every restate (`restate_s`) until the process restarts, long
 /// after presence said it was gone. RAVENNA's `fields.retain` is the model.
 /// The trailing `/` keeps `…/Device/HP` from also dropping `…/Device/HP_2`.
 fn forget(published: &mut HashMap<String, String>, prefix: &str) {
@@ -96,7 +127,9 @@ fn forget(published: &mut HashMap<String, String>, prefix: &str) {
 /// same model announcing the same `ty` then wrote one topic, and forgetting one
 /// stopped restating the other. Identity is the serial, never a display name.
 fn device_prefix(uuid: &str) -> String {
-    format!("APK.audio/System/Protocols/printers/Device/{}", sanitize_segment(uuid))
+    // `sanitize_segment` always yields a legal segment, so this cannot refuse.
+    topics::protocols(self_test::MODULE, &["Device", &sanitize_segment(uuid)])
+        .expect("a sanitized segment is always a topic segment")
 }
 
 /// Say every known field again, from values already in hand.
@@ -194,6 +227,14 @@ struct Printer {
 
 /// Blocking browse loop — run on a dedicated thread.
 pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
+    let settings = match Settings::from_ini(self_test::CONFIG_INI) {
+        Ok(s) => s,
+        Err(why) => {
+            // The compiled-in file is wrong: a build defect, said once, loudly.
+            eprintln!("🛑 [PRINTERS] {why}");
+            return;
+        }
+    };
     let mut opts = rumqttc::MqttOptions::new("apkaudio-printers", mqtt_host, mqtt_port);
     opts.set_keep_alive(Duration::from_secs(30));
     if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
@@ -268,17 +309,17 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 
     loop {
         // THE STALL WATCHDOG (LOOSE-plugins-playstation-printers-ptp). The loop
-        // turns at least every RESTATE even on a silent network, so a loop that
+        // turns at least every restate_s even on a silent network, so a loop that
         // wedges without returning is an exit the container restarts
         // (APK_PLUGIN_STALL_SECS).
         apk_plugin_runner::tick();
-        let received = match rx.recv_timeout(RESTATE) {
+        let received = match rx.recv_timeout(settings.restate) {
             Ok(v) => Some(v),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         };
 
-        if last_restate.elapsed() >= RESTATE {
+        if last_restate.elapsed() >= settings.restate {
             last_restate = std::time::Instant::now();
             restate(&mqtt_client, &published);
         }
@@ -491,7 +532,7 @@ mod tests {
     #[test]
     fn forget_drops_only_that_printers_fields() {
         let mut published = HashMap::new();
-        let base = "APK.audio/System/Protocols/printers/Device";
+        let base = device_root();
         for name in ["HP", "HP_2"] {
             for key in ["model", "status"] {
                 published.insert(format!("{base}/{name}/{key}"), "x".to_string());
@@ -505,6 +546,27 @@ mod tests {
 
     /// Two printers of the same model announce the same `ty`; they must not
     /// share a topic, and forgetting one must leave the other being restated.
+    /// RP-07: the prefix is the contract's `protocols` root, not a literal.
+    #[test]
+    fn the_device_prefix_is_the_contract_protocols_root() {
+        assert_eq!(device_root(), "APK.audio/System/Protocols/printers/Device");
+        assert_eq!(
+            device_prefix("6d4ff0ce-6b11"),
+            topics::protocols("printers", &["Device", "6d4ff0ce-6b11"]).unwrap()
+        );
+        assert!(device_prefix("a b/c").starts_with(&format!("{}/", device_root())));
+    }
+
+    /// RP-14: the restate interval is config, and a bad one is named.
+    #[test]
+    fn the_restate_interval_comes_from_config_ini() {
+        assert_eq!(Settings::from_ini(self_test::CONFIG_INI).map(|s| s.restate), Ok(Duration::from_secs(30)));
+        assert!(Settings::from_ini("[printers]\n").unwrap_err().contains("restate_s"));
+        assert!(Settings::from_ini("[printers]\nrestate_s = soon\n").unwrap_err().contains("restate_s"));
+        assert!(Settings::from_ini("[printers]\nrestate_s = 0\n").is_err());
+        assert!(Settings::from_ini("[other]\nrestate_s = 30\n").is_err());
+    }
+
     #[test]
     fn same_model_printers_get_their_own_prefix() {
         let a = device_prefix("6d4ff0ce-6b11-11d8-8020-30055c773bcf");
