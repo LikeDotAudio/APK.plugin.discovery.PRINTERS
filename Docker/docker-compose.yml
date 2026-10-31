@@ -28,6 +28,10 @@ services:
     # WHAT THIS IS, said by the container itself (PLAN-3409.01): DockTor reads
     # these with docker inspect, so its purpose and endpoint panes keep no list.
     labels:
+      # HOW THE DISCOVERY ENGINE RAISES IT (ROAD-3437 step 3A): its launch table
+      # is these two labels, equal to config.ini [printers] raise/serves (check.sh raise-labels).
+      audio.apk.raise: "on-sighting"
+      audio.apk.serves: "printers"
       audio.apk.purpose: "Printer discovery"
       audio.apk.purpose.what: "apk-printers: finds network printers and publishes them to the broker."
       audio.apk.purpose.why: "It puts the printers on the LAN in the same inventory as everything else discovery finds, instead of leaving them to each machine's print dialog."
