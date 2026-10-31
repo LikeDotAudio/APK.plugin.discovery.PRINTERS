@@ -30,3 +30,4 @@ Score key: 3 meets the standard · 2 minor gaps · 1 significant gaps · 0 absen
 2. **Good — absent is not false.** Capability flags decode to Yes/No/`?` (`flags_distinguish_false_from_absent`), so the bus never asserts an unknown.
 3. **Good — panel on the bus per house rule.** `gui/manifest.json` + `gui/printers/printers.json` declared in `main!(… panels = [printers])`, held to the published leaves by `the_panel_parses_and_binds_only_published_leaves`.
 4. **Good — adapter seam.** `browse.rs` → `merge.rs` → `publish.rs`, each tested on its own.
+5. **Open — Needs owner: LIB.MAC_LOOKUP tag.** `apkaudio-maclookup` is pinned by `rev = 7ba39dd…`; repin to `tag = "maclookup-v0.2.0"` once the owner pushes LIB.MAC_LOOKUP and publishes the tag (W03 handoff).
