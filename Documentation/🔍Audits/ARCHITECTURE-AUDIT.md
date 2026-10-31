@@ -9,7 +9,7 @@ Network printer discovery over mDNS (Bonjour Printing Spec: IPP, IPPS, IPP-TLS, 
 ## Context map
 | Talks to | How (topic / endpoint / file / import) | Relationship |
 |---|---|---|
-| APK.plugin.SDK | `apk-plugin-runner`, `apkaudio-contracts` at `sdk-v0.5`; `main!(token = "printers", …, panels = [printers])` | Customer of a versioned Shared Kernel |
+| APK.plugin.SDK | `apk-plugin-runner`, `apkaudio-contracts` at `sdk-v0.7`; `main!(token = "printers", …, panels = [printers])` | Customer of a versioned Shared Kernel |
 | LIB.MAC_LOOKUP | `apkaudio-maclookup` pinned by tag `maclookup-v0.2.0` | Customer |
 | Bus | retained attributes under `APK.audio/System/Protocols/printers/Device/{uuid}/…` (`publish.rs` `device_prefix`) + presence document via `apk_plugin_runner::presence`; panel from `gui/` | Published Language |
 | PROTOCOL.discovery.NMOS bridge | reads the presence document  | downstream Customer |
@@ -21,7 +21,7 @@ Network printer discovery over mDNS (Bonjour Printing Spec: IPP, IPPS, IPP-TLS, 
 | Coupling & Cohesion | 3 | Code depends only on pinned crates; the compose `extends` and shared engine image are the house plugin pattern (kept by design); volumes by `include:`. |
 | Boundary Integrity | 3 | The mDNS crate is confined to `browse.rs`; merge and publisher are pure; the bus is the runner's `Session` + `unkept`. |
 | Duplication Control | 3 | No local MQTT block or publish helpers; contracts' `sanitize_segment`, `Sighting`, `presence`. |
-| Testing & Contracts | 3 | 20 tests incl. the merge, the full topic set, `nothing_this_agent_publishes_is_kept`, and the panel contract test; SDK CI at `@sdk-v0.5`. |
+| Testing & Contracts | 3 | 20 tests incl. the merge, the full topic set, `nothing_this_agent_publishes_is_kept`, and the panel contract test; SDK CI at `@sdk-v0.7`. |
 | Change management | 2 | Deps pinned; the panel and attribute set carry no version of their own (the panel test holds them together). |
 Score key: 3 meets the standard · 2 minor gaps · 1 significant gaps · 0 absent / violated.
 
