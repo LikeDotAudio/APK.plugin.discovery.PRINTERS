@@ -60,6 +60,14 @@ pub fn start() -> Result<Browse, String> {
                 std::thread::spawn(move || {
                     while let Ok(ev) = receiver.recv() {
                         if let Some(a) = translate(&label, ev) {
+                            // TRAFFIC, counted for the loopback telemetry
+                            // (ROAD-3478): a printer service RESOLVED from mDNS
+                            // responses. A removal is not counted — mdns-sd
+                            // raises it for a goodbye packet and for a lapsed
+                            // TTL alike, and a lapse is silence, not traffic.
+                            if matches!(a, Announcement::Resolved { .. }) {
+                                apk_plugin_runner::loopback::packet_received();
+                            }
                             if tx.send(a).is_err() {
                                 break;
                             }

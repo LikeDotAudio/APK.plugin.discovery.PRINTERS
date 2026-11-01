@@ -1,0 +1,31 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+#
+# WHAT THIS AGENT IS, compiled into apk-printers by `manifest = "agent.toml"` in
+# src/bin/apk-printers.rs (apkaudio_contracts::embedded_manifest!, ROAD-3472 /
+# ROAD-3478). Not read at run time: the image carries the binary, not this file.
+
+[agent]
+name = "printers"
+kind = "protocol"
+title = "Network printer discovery (Bonjour printing)"
+status = "discovery-only"
+summary = "Browses mDNS for the six Bonjour printing service types (IPP, IPPS, IPP-TLS, LPD, raw 9100, HTTP) and merges each printer's services into one row keyed by its TXT UUID. No job is submitted, no printer changed."
+
+[telemetry]
+# GET /status and GET /telemetry on 127.0.0.1:8211 (host networking, so this
+# is the node's loopback and NODE.BareMetal's supervisor reads it). `running`
+# until a printer service first resolves, `serving` after. A packet is one
+# ServiceResolved event out of mdns-sd (browse.rs::start's browse thread) — a
+# resolution built from mDNS responses. A removal is not counted: mdns-sd
+# raises it for a goodbye and for a lapsed TTL alike. APK_TELEMETRY_PORT moves
+# it; 0 turns it off.
+port = 8211
+
+[config]
+# The keys of config.ini's [printers] that code reads: restate_s by
+# Settings::from_ini (src/lib.rs); raise by apk-plugin-runner (module_raise);
+# presence_* by presence::settings_from_config; panels_expire_after_s by
+# panels. `enabled` is read by nothing and is left out on purpose, so
+# `unread_config_keys` says 1.
+reads = ["raise", "restate_s", "presence_protocols", "presence_inactive_after_s", "panels_expire_after_s"]

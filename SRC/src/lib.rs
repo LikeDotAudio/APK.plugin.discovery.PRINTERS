@@ -106,6 +106,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         Err(why) => {
             // The compiled-in file is wrong: a build defect, said once, loudly.
             eprintln!("🛑 [PRINTERS] {why}");
+            apk_plugin_runner::loopback::fatal(why);
             return;
         }
     };
@@ -118,6 +119,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         Ok(b) => b,
         Err(why) => {
             eprintln!("❌ [PRINTERS] {why}");
+            apk_plugin_runner::loopback::fatal(why);
             return;
         }
     };
@@ -182,11 +184,28 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             }
         }
     }
+    // Every browse thread has ended: nothing is left to hear.
+    eprintln!("🛑 [PRINTERS] every mDNS browse ended");
+    apk_plugin_runner::loopback::fatal("every mDNS browse ended");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The manifest the binary compiles in parses, declares the loopback port
+    /// and lists the keys of config.ini's [printers] it reads (ROAD-3478).
+    /// ONE KEY IS UNREAD, honestly: `enabled` — neither this crate nor the
+    /// runner reads it.
+    #[test]
+    fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
+        let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
+        assert_eq!(manifest.name, "printers");
+        assert_eq!(manifest.telemetry_port, 8211);
+        let config = apk_plugin_runner::ini_to_json(include_str!("../config.ini"));
+        let keys: Vec<&str> = config["printers"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(manifest.unread_config_keys(keys), Some(1), "[printers] keys nothing reads: only `enabled`");
+    }
 
     /// The unkept policy, enforced rather than merely documented: no file in
     /// this crate calls `publish` itself — every statement goes through the
