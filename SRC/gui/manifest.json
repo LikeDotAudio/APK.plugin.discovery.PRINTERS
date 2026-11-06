@@ -7,6 +7,12 @@
   "printers": {
     "tab": "9_Printers",
     "tree": "7_Device_Consoles",
-    "device_depth": 1
+    "device_depth": 1,
+    "bim": {
+      "part": "protocol/printers",
+      "models": {
+        "hll2405w": "brother-intl/hl-l2405w"
+      }
+    }
   }
 }
