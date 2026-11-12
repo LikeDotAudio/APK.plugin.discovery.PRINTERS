@@ -105,7 +105,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         Ok(s) => s,
         Err(why) => {
             // The compiled-in file is wrong: a build defect, said once, loudly.
-            eprintln!("🛑 [PRINTERS] {why}");
+            apk_plugin_runner::elog!(error, "🛑 [PRINTERS] {why}");
             apk_plugin_runner::loopback::fatal(why);
             return;
         }
@@ -118,7 +118,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let browse = match browse::start() {
         Ok(b) => b,
         Err(why) => {
-            eprintln!("❌ [PRINTERS] {why}");
+            apk_plugin_runner::elog!(error, "❌ [PRINTERS] {why}");
             apk_plugin_runner::loopback::fatal(why);
             return;
         }
@@ -185,7 +185,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         }
     }
     // Every browse thread has ended: nothing is left to hear.
-    eprintln!("🛑 [PRINTERS] every mDNS browse ended");
+    apk_plugin_runner::elog!(error, "🛑 [PRINTERS] every mDNS browse ended");
     apk_plugin_runner::loopback::fatal("every mDNS browse ended");
 }
 

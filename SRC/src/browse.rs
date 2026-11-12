@@ -75,7 +75,7 @@ pub fn start() -> Result<Browse, String> {
                     }
                 });
             }
-            Err(e) => eprintln!("   ⚠️  [PRINTERS] cannot browse {stype}: {e}"),
+            Err(e) => apk_plugin_runner::elog!(warn, "   ⚠️  [PRINTERS] cannot browse {stype}: {e}"),
         }
     }
     Ok(Browse { announcements: rx, _daemon: mdns })
