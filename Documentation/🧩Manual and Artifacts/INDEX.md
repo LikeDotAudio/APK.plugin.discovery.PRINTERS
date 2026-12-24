@@ -8,5 +8,6 @@ How to use it and how it is built.
 | Page | What |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | PLUGIN.PRINTERS architecture |
+| [INTERFACES.md](INTERFACES.md) | APK.plugin.discovery.PRINTERS — interfaces and deployment |
 | [SMOKE.md](SMOKE.md) | Smoke test — PLUGIN.PRINTERS |
 <!-- /wiki:index -->
