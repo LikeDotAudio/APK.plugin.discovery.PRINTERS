@@ -50,4 +50,55 @@ The binary is built on `apk-plugin-runner` (the `APK.plugin.SDK` repository). Th
 | Presence, retained | `APK.audio/Discovery/…/{deviceId}`: the status of each device | `DISCOVERY.Engine/SRC/RUNNER/src/presence/mod.rs:3` |
 | Device panels, retained | `APK.audio/System/Gui/Panels/<key>`, built from `gui/manifest.json` and its template | `DISCOVERY.Engine/SRC/RUNNER/src/panels.rs:92` |
 
+## Published values
+
+| Key | Value | Kept by |
+|---|---|---|
+| `printer`, `manufacturer`, `model` | TXT `ty` or service name; `usb_MFG` or `Unknown`; `usb_MDL`, `ty` or `Unknown` | `SRC/src/publish.rs:120`, `:125`, `:131` |
+| `transports` | comma list of `ipp`, `ipps`, `ipp-tls`, `lpd`, `raw9100`, `http` | `SRC/src/browse.rs:20` |
+| `languages` | `PDF`, `PostScript`, `PCL`, `AirPrint(URF)`, `PWG-raster`, `JPEG`, `PNG`, else `-` | `SRC/src/publish.rs:96` |
+| `addresses`, `mac`, `vendor` | IPv4 only; MAC and vendor from the MAC lookup | `SRC/src/merge.rs:85`, `SRC/src/publish.rs:151` |
+| `status`, `last_online` | `identified`; the shared online-now value | `SRC/src/publish.rs:155` |
+
+The topic set is restated every `restate_s` (`SRC/src/lib.rs:148`). A printer is gone when its last service record is removed (`SRC/src/merge.rs:67`); the sighting is withdrawn, and the values are not cleared because they are not retained.
+
+## Sighting
+
+Source `printer`, key the first address, class `Printer`, maker and model, serial = TXT `UUID`, status `Identified`, `raw_idn` = the `pdl` string (`SRC/src/publish.rs:166`).
+
+## Panel manifest
+
+`gui/manifest.json`: family `printers`, `tab` `9_Printers`, `tree` `7_Device_Consoles`, `device_depth` 1, `bim.part` `protocol/printers`, `bim.models` maps a model slug to a BIM record.
+
+## Container and build
+
+| Item | Contract | Kept by |
+|---|---|---|
+| Compose | project `apk-audio`, service `printers`, container `Plugin-PRINTERS`, profile `discovery`, extends `plugin-host` | `Docker/docker-compose.yml` |
+| Labels | `audio.apk.raise`, `audio.apk.serves`, `audio.apk.purpose` (with `.what`, `.why`), `audio.apk.endpoint.1` (`tcp://127.0.0.1:631`) | `Docker/docker-compose.yml` |
+| From `plugin-host` | host network, all capabilities dropped, read-only root, `/tmp` tmpfs, volumes `apk-audio-logs` on `/logs` and `apk-audio-mac-lookup-cache` on `/var/lib/apkaudio/mac`, healthcheck `apk-plugin-health` | `DISCOVERY.Engine/Docker/plugin-base.yml` |
+| Environment from `plugin-host` | `MQTT_HOST` (from `APK_BAREMETAL_MQTT_HOST`, default `127.0.0.1`), `MQTT_PORT` (from `APK_BAREMETAL_MQTT_PORT`, default `1883`), `APK_MQTT_USERNAME`, `APK_MQTT_PASSWORD`, `APK_NODE`, `APK_IMAGE_REV` | `DISCOVERY.Engine/Docker/plugin-base.yml` |
+| CI | reusable workflow `APK.plugin.SDK/.github/workflows/plugin-ci.yml@sdk-v2.5` | `.github/workflows/ci.yml` |
+
+## Self-test checks
+
+Names in the report, kept by `SRC/src/self_test.rs`: `landing_spots_build`, `config_section_still_names_this_module`, `pdl_is_summarised`, `an_absent_flag_is_not_a_true_one`. The exported entry is `self_test_json(depth_word)`.
+
+## Log lines and problem records (shared runner)
+
+| Topic | Retained | Content | Kept by (engine tree) |
+|---|---|---|---|
+| `APK.audio/System/Log/printers/{level}` | no | contract `LogLine` | `DISCOVERY.Engine/SRC/RUNNER/src/report.rs:5`, `:273` |
+| `APK.audio/System/Problems/printers/{key}` | yes, cleared when the fault ends | contract `ProblemRecord` | `DISCOVERY.Engine/SRC/RUNNER/src/report.rs:177`, `:185` |
+
+## Audit coverage
+
+Line-by-line contract audit. Blank lines, punctuation-only lines, comment lines, Rust `use` lines and `#[cfg(test)]` modules were filtered out before reading; their contents are not audited.
+
+Read: `Docker/docker-compose.yml`, `.github/workflows/ci.yml`, `SRC/Cargo.toml`, `SRC/agent.toml`, `SRC/config.ini`, `SRC/gui/manifest.json`, `SRC/src/bin/apk-printers.rs`, `browse.rs`, `lib.rs`, `merge.rs`, `publish.rs`, `self_test.rs`.
+
+Not read: the panel template `SRC/gui/printers/printers.json`, `README.md` and other `Documentation/` pages, lock files, pictures, `.gitignore`.
+
+The runner line references under `DISCOVERY.Engine/SRC/RUNNER/` belong to another repository. Only those lines and their neighbours were checked, not that whole source.
+
 *Part of APK.audio. MIT Licence.*
