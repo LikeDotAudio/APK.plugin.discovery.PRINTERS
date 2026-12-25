@@ -26,7 +26,7 @@ COMPOSE_PROFILES=discovery docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.PRINT
 | [`SRC/src/publish.rs`](../../SRC/src/publish.rs) | **pure publisher** — `DEVICE_KEYS`, `device_prefix`, `fields` (Printer → topic/value), `sighting`, `forget`, the TXT decoders `flag` and `summarise_pdl`; the panel contract test |
 | [`SRC/src/lib.rs`](../../SRC/src/lib.rs) | `run_browse_agent` — wiring: the runner's `Session`, `unkept::{say, restate}`, presence, the restate clock |
 | [`SRC/src/self_test.rs`](../../SRC/src/self_test.rs) | the self test the runner serves on `outgoing/selftest_run` |
-| [`SRC/config.ini`](../../SRC/config.ini) | `[printers]`: `enabled` and the presence pair (`presence_protocols = printer`, departures only) |
+| [`SRC/config.ini`](../../SRC/config.ini) | `[printers]`: `enabled`, `restate_s`, the presence pair (`presence_protocols = printer`, departures only) and `panels_expire_after_s` |
 | [`SRC/gui/`](../../SRC/gui/manifest.json) | the `printers` console family and its panel |
 
 ## Data flow
@@ -38,7 +38,7 @@ COMPOSE_PROFILES=discovery docker compose -f PODS/POD.THICK/PLUGINS/PLUGIN.PRINT
    name to its UUID so a removal (which carries only the name) can be traced back.
 3. **Say** (`publish.rs` → `lib.rs`). The 18 `DEVICE_KEYS` are computed by `publish::fields` (manufacturer from `usb_MFG`, model from
    `usb_MDL`/`ty`, flags, `pdl` summary, MAC and vendor via `LIB.MAC_LOOKUP` from a SLAAC IPv6
-   address) and each is said unretained through `unkept::say`; the values also go into `published`, keyed by topic.
+   address; the merge keeps IPv4 addresses only, so both fields are `-` today) and each is said unretained through `unkept::say`; the values also go into `published`, keyed by topic.
    `apk_plugin_runner::presence::seen` keeps the retained presence document.
 4. **Restate.** Every `restate_s` (30 s, `config.ini`, read by `Settings::from_ini`) the whole `published` map is said again, so a subscriber that
    arrives later sees every printer.
